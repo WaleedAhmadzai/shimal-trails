@@ -1,7 +1,10 @@
 import type { MetadataRoute } from "next";
 import { getDestinations } from "@/lib/data/destinations";
 
-const BASE = "https://shimal-trails.vercel.app";
+// Built on request, not at build time, so a build never needs the database.
+export const dynamic = "force-dynamic";
+
+const BASE = process.env.AUTH_URL ?? "https://shimal-trails.vercel.app";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const pages = ["", "/destinations", "/itinerary", "/plan-trip", "/about"].map((path) => ({
