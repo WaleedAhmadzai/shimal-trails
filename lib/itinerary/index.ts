@@ -1,6 +1,6 @@
 import type { Itinerary } from "@/types";
 import { estimateCost } from "./cost";
-import { buildTripPlan } from "./days";
+import { buildTripPlan, type Catalog } from "./days";
 import { checkTrip } from "./warnings";
 
 export * from "./cost";
@@ -10,8 +10,8 @@ export * from "./share";
 export * from "./warnings";
 
 /** Everything the builder shows, computed from the itinerary in one call. */
-export function planTrip(itinerary: Itinerary, today?: string) {
-  const plan = buildTripPlan(itinerary);
+export function planTrip(itinerary: Itinerary, catalog: Catalog, today?: string) {
+  const plan = buildTripPlan(itinerary, catalog);
   return {
     plan,
     cost: estimateCost(itinerary, plan),

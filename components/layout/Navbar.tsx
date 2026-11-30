@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Menu, X } from "lucide-react";
+import { LogOut, Menu, X } from "lucide-react";
 import { Logo } from "@/components/common/Logo";
+import { logoutAction } from "@/lib/actions/auth";
 import { cn } from "@/lib/utils";
 import { ItineraryCount } from "./ItineraryCount";
+import { UserMenu, menuLinksFor, type NavUser } from "./UserMenu";
 
 // Client Component: it needs useState for the mobile menu and the scroll
 // state, a click handler for the menu button, and usePathname for the
-// active link. None of that can run on the server.
+// active link. None of that can run on the server. The signed-in user is
+// passed in as a prop by the server layout.
 
 export interface NavLink {
   href: string;
@@ -19,9 +22,10 @@ export interface NavLink {
 
 export interface NavbarProps {
   links: NavLink[];
+  user: NavUser | null;
 }
 
-export function Navbar({ links }: NavbarProps) {
+export function Navbar({ links, user }: NavbarProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -55,7 +59,7 @@ export function Navbar({ links }: NavbarProps) {
     <header
       className={cn(
         "no-print fixed inset-x-0 top-0 z-50 transition-[background-color,box-shadow,color] duration-300",
-         overHero
+        overHero
           ? "bg-transparent"
           : open
             ? "bg-paper shadow-[0_1px_0_var(--color-line)]"
@@ -92,6 +96,19 @@ export function Navbar({ links }: NavbarProps) {
 
         <div className="flex items-center gap-2">
           <ItineraryCount tone={overHero ? "light" : "dark"} className="hidden sm:inline-flex" />
+          {user ? (
+            <UserMenu user={user} tone={overHero ? "light" : "dark"} />
+          ) : (
+            <Link
+              href="/login"
+              className={cn(
+                "hidden h-10 items-center rounded-full px-4 text-sm font-medium transition sm:inline-flex",
+                overHero ? "text-snow hover:bg-snow/15" : "text-ink hover:bg-pine-soft hover:text-pine-deep",
+              )}
+            >
+              Sign in
+            </Link>
+          )}
           <button
             type="button"
             onClick={() => setOpen((v) => !v)}
@@ -109,14 +126,14 @@ export function Navbar({ links }: NavbarProps) {
       </nav>
 
       {open && (
-        <div id="mobile-menu" className="fixed inset-x-0 bottom-0 top-18 animate-fade bg-paper md:hidden">
-          <ul className="container-page flex flex-col gap-1 pt-6">
+        <div id="mobile-menu" className="fixed inset-x-0 bottom-0 top-18 animate-fade overflow-y-auto bg-paper pb-10 md:hidden">
+          <ul className="container-page flex flex-col gap-1 pt-4">
             {links.map((link, i) => (
               <li key={link.href} className="animate-rise" style={{ animationDelay: `${i * 50}ms` }}>
                 <Link
                   href={link.href}
                   aria-current={isActive(link.href) ? "page" : undefined}
-                  className="flex items-baseline justify-between border-b border-line py-5 font-display text-4xl"
+                  className="flex items-baseline justify-between border-b border-line py-4 font-display text-4xl"
                 >
                   {link.label}
                   <span className="font-mono text-xs text-muted">0{i + 1}</span>
@@ -124,8 +141,36 @@ export function Navbar({ links }: NavbarProps) {
               </li>
             ))}
           </ul>
-          <div className="container-page mt-8">
+          <div className="container-page mt-6 space-y-3">
             <ItineraryCount className="h-12 w-full justify-center" />
+            {user ? (
+              <>
+                <ul className="grid grid-cols-2 gap-2">
+                  {menuLinksFor(user.role).map((link) => (
+                    <li key={link.href}>
+                      <Link href={link.href} className="flex items-center gap-2 rounded-2xl border border-line bg-snow px-3 py-3 text-sm">
+                        <link.icon className="size-4 text-pine" aria-hidden />
+                        {link.label}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+                <form action={logoutAction}>
+                  <button type="submit" className="flex h-12 w-full items-center justify-center gap-2 rounded-full border border-line-strong text-sm font-medium text-danger">
+                    <LogOut className="size-4" aria-hidden /> Sign out
+                  </button>
+                </form>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <Link href="/login" className="flex h-12 items-center justify-center rounded-full border border-line-strong text-sm font-medium">
+                  Sign in
+                </Link>
+                <Link href="/register" className="flex h-12 items-center justify-center rounded-full bg-ink text-sm font-medium text-snow">
+                  Create account
+                </Link>
+              </div>
+            )}
           </div>
         </div>
       )}

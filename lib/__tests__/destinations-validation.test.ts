@@ -5,29 +5,33 @@ import {
   parseFilters,
   queryDestinations,
   suggestRelaxations,
-} from "@/lib/destinations";
+} from "@/lib/destination-filters";
+import { seedDestinations } from "@/prisma/seed-data/destinations";
+import type { Destination } from "@/types";
+
+const all = seedDestinations.map((d, i) => ({ ...d, id: String(i), published: true })) as Destination[];
 import { EMPTY_REQUEST, isPakistaniMobile, validateTripRequest } from "@/lib/validation";
 
 describe("destination search", () => {
   it("finds Saif-ul-Malook by any spelling", () => {
     for (const q of ["saiful muluk", "Saif ul Malook", "saif-ul-malook"]) {
-      expect(queryDestinations({ ...EMPTY_FILTERS, q }).map((d) => d.slug)).toContain("saif-ul-malook");
+      expect(queryDestinations(all, { ...EMPTY_FILTERS, q }).map((d) => d.slug)).toContain("saif-ul-malook");
     }
   });
 
   it("filters by region and month together", () => {
-    const result = queryDestinations({ ...EMPTY_FILTERS, region: "gilgit-baltistan", month: 8 });
+    const result = queryDestinations(all, { ...EMPTY_FILTERS, region: "gilgit-baltistan", month: 8 });
     expect(result.length).toBeGreaterThan(0);
     expect(result.every((d) => d.region === "gilgit-baltistan" && d.bestMonths.includes(8))).toBe(true);
   });
 
   it("sorts highest first", () => {
-    const result = queryDestinations({ ...EMPTY_FILTERS, sort: "altitude" });
+    const result = queryDestinations(all, { ...EMPTY_FILTERS, sort: "altitude" });
     expect(result[0].slug).toBe("khunjerab-pass");
   });
   
   it("sorts lowest altitude first", () => {
-    const result = queryDestinations({ ...EMPTY_FILTERS, sort: "lowest" });
+    const result = queryDestinations(all, { ...EMPTY_FILTERS, sort: "lowest" });
     for (let i = 1; i < result.length; i++) {
       expect(result[i].altitudeM).toBeGreaterThanOrEqual(result[i - 1].altitudeM);
     }
@@ -35,8 +39,8 @@ describe("destination search", () => {
 
   it("suggests which filter to remove when nothing matches", () => {
     const f = { ...EMPTY_FILTERS, q: "hunza", region: "azad-kashmir" as const };
-    expect(queryDestinations(f)).toHaveLength(0);
-    expect(suggestRelaxations(f).map((s) => s.key)).toContain("region");
+    expect(queryDestinations(all, f)).toHaveLength(0);
+    expect(suggestRelaxations(all, f).map((s) => s.key)).toContain("region");
   });
 
   it("parses and rebuilds the URL, dropping bad values", () => {

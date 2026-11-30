@@ -3,30 +3,39 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer } from "react";
 import { LIMITS } from "@/data/pricing";
 import { getTemplate } from "@/data/templates";
-import { getDestinationBySlug } from "@/lib/destinations";
+import type { Catalog } from "@/lib/itinerary";
 import { addDays } from "@/lib/utils";
 import type { Itinerary, ItineraryStop } from "@/types";
+import { useCatalog } from "./CatalogProvider";
 
-// Client Component: it holds state (useReducer), reads and writes
-// localStorage, and is shared by the navbar badge, the add buttons, the
-// builder and the form. Server pages passed in as children stay server.
+// Client Component: the working copy of the trip being planned. It lives in
+// useReducer and localStorage so the builder responds instantly and works
+// for visitors who are not signed in. "Save to my account" then stores it
+// in the database through a Server Action (see lib/actions/trips.ts).
 
-const STORAGE_KEY = "shimal:itinerary:v1";
+const STORAGE_KEY = "shimal:itinerary:v2";
 
-type State = Itinerary & { hydrated: boolean };
+/** The draft plus, when it came from the account, which saved plan it is. */
+interface Draft extends Itinerary {
+  savedId: string | null;
+  title: string;
+}
+
+type State = Draft & { hydrated: boolean };
 
 type Action =
-  | { type: "HYDRATE"; itinerary: Itinerary }
-  | { type: "ADD_STOP"; slug: string }
+  | { type: "HYDRATE"; draft: Draft }
+  | { type: "ADD_STOP"; slug: string; nights: number }
   | { type: "REMOVE_STOP"; slug: string }
   | { type: "MOVE_STOP"; slug: string; direction: -1 | 1 }
   | { type: "SET_NIGHTS"; slug: string; nights: number }
-  | { type: "UPDATE_SETTINGS"; settings: Partial<Omit<Itinerary, "stops">> }
-  | { type: "REPLACE"; itinerary: Partial<Itinerary> & { stops: ItineraryStop[] } }
+  | { type: "UPDATE"; patch: Partial<Draft> }
   | { type: "CLEAR" };
 
 const initialState: State = {
   hydrated: false,
+  savedId: null,
+  title: "",
   startDate: "2027-06-01",
   startCity: "islamabad",
   travellers: 2,
@@ -41,13 +50,10 @@ function clampNights(n: number) {
 function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "HYDRATE":
-      return { ...action.itinerary, hydrated: true };
-    case "ADD_STOP": {
+      return { ...action.draft, hydrated: true };
+    case "ADD_STOP":
       if (state.stops.some((s) => s.slug === action.slug) || state.stops.length >= LIMITS.maxStops) return state;
-      const destination = getDestinationBySlug(action.slug);
-      if (!destination) return state;
-      return { ...state, stops: [...state.stops, { slug: action.slug, nights: destination.recommendedNights }] };
-    }
+      return { ...state, stops: [...state.stops, { slug: action.slug, nights: clampNights(action.nights) }] };
     case "REMOVE_STOP":
       return { ...state, stops: state.stops.filter((s) => s.slug !== action.slug) };
     case "MOVE_STOP": {
@@ -63,26 +69,26 @@ function reducer(state: State, action: Action): State {
         ...state,
         stops: state.stops.map((s) => (s.slug === action.slug ? { ...s, nights: clampNights(action.nights) } : s)),
       };
-    case "UPDATE_SETTINGS":
-      return { ...state, ...action.settings };
-    case "REPLACE":
-      return { ...state, ...action.itinerary };
+    case "UPDATE":
+      return { ...state, ...action.patch };
     case "CLEAR":
-      return { ...state, stops: [] };
+      return { ...state, stops: [], savedId: null, title: "" };
   }
 }
 
 /** Accept only well-formed saved data; anything else falls back to defaults. */
-function sanitise(raw: unknown, fallback: Itinerary): Itinerary {
+function sanitise(raw: unknown, fallback: Draft, catalog: Catalog): Draft {
   if (!raw || typeof raw !== "object") return fallback;
-  const r = raw as Partial<Itinerary>;
+  const r = raw as Partial<Draft>;
   const stops = Array.isArray(r.stops)
     ? r.stops
-        .filter((s): s is ItineraryStop => typeof s?.slug === "string" && Boolean(getDestinationBySlug(s.slug)))
+        .filter((s): s is ItineraryStop => typeof s?.slug === "string" && catalog.has(s.slug))
         .map((s) => ({ slug: s.slug, nights: clampNights(Number(s.nights) || 0) }))
         .slice(0, LIMITS.maxStops)
     : [];
   return {
+    savedId: typeof r.savedId === "string" && /^[a-f\d]{24}$/i.test(r.savedId) ? r.savedId : null,
+    title: typeof r.title === "string" ? r.title.slice(0, 80) : "",
     startDate: typeof r.startDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(r.startDate) ? r.startDate : fallback.startDate,
     startCity: r.startCity === "lahore" ? "lahore" : "islamabad",
     travellers:
@@ -117,8 +123,14 @@ export function todayIso() {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
+/** A whole plan to load into the builder (a template, a shared link, a saved trip). */
+export type LoadablePlan = Partial<Itinerary> & { stops: ItineraryStop[]; savedId?: string | null; title?: string };
+
 interface ItineraryContextValue {
   itinerary: Itinerary;
+  /** Id of the saved itinerary this draft belongs to, if any. */
+  savedId: string | null;
+  title: string;
   hydrated: boolean;
   count: number;
   has: (slug: string) => boolean;
@@ -127,62 +139,82 @@ interface ItineraryContextValue {
   move: (slug: string, direction: -1 | 1) => void;
   setNights: (slug: string, nights: number) => void;
   updateSettings: (settings: Partial<Omit<Itinerary, "stops">>) => void;
+  setTitle: (title: string) => void;
+  markSaved: (id: string, title: string) => void;
   loadTemplate: (id: string) => void;
-  replace: (itinerary: Partial<Itinerary> & { stops: ItineraryStop[] }) => void;
+  replace: (plan: LoadablePlan) => void;
   clear: () => void;
 }
 
 const ItineraryContext = createContext<ItineraryContextValue | null>(null);
 
 export function ItineraryProvider({ children }: { children: React.ReactNode }) {
+  const { bySlug } = useCatalog();
   const [state, dispatch] = useReducer(reducer, initialState);
 
   // Read saved data only after mount, so server and client HTML match.
   useEffect(() => {
-    const fallback: Itinerary = { ...initialState, startDate: defaultStartDate(todayIso()) };
+    const fallback: Draft = { ...initialState, startDate: defaultStartDate(todayIso()) };
     let saved: unknown = null;
     try {
       saved = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "null");
     } catch {
       saved = null;
     }
-    dispatch({ type: "HYDRATE", itinerary: sanitise(saved, fallback) });
+    dispatch({ type: "HYDRATE", draft: sanitise(saved, fallback, bySlug) });
+    // Only on first mount: later catalog changes must not reset the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
     if (!state.hydrated) return;
-    const { startDate, startCity, travellers, tier, stops } = state;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ startDate, startCity, travellers, tier, stops }));
+    const { savedId, title, startDate, startCity, travellers, tier, stops } = state;
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ savedId, title, startDate, startCity, travellers, tier, stops }));
   }, [state]);
 
   const has = useCallback((slug: string) => state.stops.some((s) => s.slug === slug), [state.stops]);
 
   const value = useMemo<ItineraryContextValue>(() => {
-    const { hydrated, ...itinerary } = state;
+    const { hydrated, savedId, title, ...itinerary } = state;
     return {
       itinerary,
+      savedId,
+      title,
       hydrated,
       count: state.stops.length,
       has,
-      add: (slug) => dispatch({ type: "ADD_STOP", slug }),
+      add: (slug) => {
+        const destination = bySlug.get(slug);
+        if (destination) dispatch({ type: "ADD_STOP", slug, nights: destination.recommendedNights });
+      },
       remove: (slug) => dispatch({ type: "REMOVE_STOP", slug }),
       move: (slug, direction) => dispatch({ type: "MOVE_STOP", slug, direction }),
       setNights: (slug, nights) => dispatch({ type: "SET_NIGHTS", slug, nights }),
-      updateSettings: (settings) => dispatch({ type: "UPDATE_SETTINGS", settings }),
+      updateSettings: (settings) => dispatch({ type: "UPDATE", patch: settings }),
+      setTitle: (next) => dispatch({ type: "UPDATE", patch: { title: next.slice(0, 80) } }),
+      markSaved: (id, savedTitle) => dispatch({ type: "UPDATE", patch: { savedId: id, title: savedTitle } }),
       loadTemplate: (id) => {
         const template = getTemplate(id);
-        if (template) {
-          // Move the trip to the template's best month so every stop is open.
-          dispatch({
-            type: "REPLACE",
-            itinerary: { stops: template.stops, startDate: nextDateInMonth(todayIso(), template.bestMonth) },
-          });
-        }
+        if (!template) return;
+        // Move the trip to the template's best month so every stop is open.
+        dispatch({
+          type: "UPDATE",
+          patch: {
+            stops: template.stops.filter((s) => bySlug.has(s.slug)),
+            startDate: nextDateInMonth(todayIso(), template.bestMonth),
+            savedId: null,
+            title: template.name,
+          },
+        });
       },
-      replace: (next) => dispatch({ type: "REPLACE", itinerary: next }),
+      replace: (plan) =>
+        dispatch({
+          type: "UPDATE",
+          patch: { ...plan, stops: plan.stops.filter((s) => bySlug.has(s.slug)), savedId: plan.savedId ?? null, title: plan.title ?? "" },
+        }),
       clear: () => dispatch({ type: "CLEAR" }),
     };
-  }, [state, has]);
+  }, [state, has, bySlug]);
 
   return <ItineraryContext.Provider value={value}>{children}</ItineraryContext.Provider>;
 }

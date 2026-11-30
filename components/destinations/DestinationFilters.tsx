@@ -12,7 +12,7 @@ import {
   SORT_OPTIONS,
   filtersToQuery,
   type DestinationFilters as Filters,
-} from "@/lib/destinations";
+} from "@/lib/destination-filters";
 import { MONTHS_LONG, cn } from "@/lib/utils";
 import { SearchBar } from "./SearchBar";
 

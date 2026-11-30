@@ -3,10 +3,10 @@ import { ArrowDown, ArrowUp, Minus, Plus, Trash2 } from "lucide-react";
 import { DestinationImage } from "@/components/destinations/DestinationImage";
 import { LIMITS } from "@/data/pricing";
 import { cn, formatAltitude } from "@/lib/utils";
-import type { Destination } from "@/types";
+import type { CatalogDestination } from "@/types";
 
 export interface ItineraryStopProps {
-  destination: Destination;
+  destination: CatalogDestination;
   nights: number;
   index: number;
   isFirst: boolean;

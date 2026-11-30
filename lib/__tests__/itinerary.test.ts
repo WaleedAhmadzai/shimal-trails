@@ -1,15 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { destinations } from "@/data/destinations";
+import { seedDestinations } from "@/prisma/seed-data/destinations";
 import {
   buildTripPlan,
   checkTrip,
   estimateCost,
   findRoute,
+  makeCatalog,
   parseSharedItinerary,
   planTrip,
   serializeItinerary,
 } from "@/lib/itinerary";
-import type { Itinerary } from "@/types";
+import type { CatalogDestination, Itinerary } from "@/types";
+
+// The planner works on any list of destinations; the tests use the seed data.
+const destinations = seedDestinations;
+const catalog = makeCatalog(seedDestinations.map((d, i) => ({ ...d, id: String(i) }) as CatalogDestination));
 
 const base: Itinerary = {
   startDate: "2027-07-10",
@@ -63,24 +68,24 @@ describe("findRoute", () => {
 
 describe("buildTripPlan", () => {
   it("returns no days for an empty itinerary", () => {
-    expect(buildTripPlan(base).days).toHaveLength(0);
+    expect(buildTripPlan(base, catalog).days).toHaveLength(0);
   });
 
   it("splits the long drive to Hunza with a transit night", () => {
-    const plan = buildTripPlan({ ...base, stops: [{ slug: "hunza-valley", nights: 2 }] });
+    const plan = buildTripPlan({ ...base, stops: [{ slug: "hunza-valley", nights: 2 }] }, catalog);
     expect(plan.days[0].sleepAt).not.toBe("Hunza Valley");
     expect(plan.days.every((d) => d.driveHours <= 9 + 2)).toBe(true);
     expect(plan.days.at(-1)!.kind).toBe("return");
   });
 
   it("adds nights - 1 explore days at a stop", () => {
-    const plan = buildTripPlan({ ...base, stops: [{ slug: "nathiagali", nights: 3 }] });
+    const plan = buildTripPlan({ ...base, stops: [{ slug: "nathiagali", nights: 3 }] }, catalog);
     expect(plan.days.filter((d) => d.kind === "explore")).toHaveLength(2);
     expect(plan.days).toHaveLength(4);
   });
 
   it("dates days from the start date", () => {
-    const plan = buildTripPlan({ ...base, stops: [{ slug: "nathiagali", nights: 1 }] });
+    const plan = buildTripPlan({ ...base, stops: [{ slug: "nathiagali", nights: 1 }] }, catalog);
     expect(plan.days[1].date).toBe("2027-07-11");
   });
 });
@@ -88,25 +93,25 @@ describe("buildTripPlan", () => {
 describe("checkTrip", () => {
   it("flags a destination closed in the trip month", () => {
     const it2 = { ...base, startDate: "2027-01-10", stops: [{ slug: "deosai-plains", nights: 1 }] };
-    const warnings = checkTrip(it2, buildTripPlan(it2));
+    const warnings = checkTrip(it2, buildTripPlan(it2, catalog));
     expect(warnings.some((w) => w.id === "closed-deosai-plains" && w.severity === "error")).toBe(true);
   });
 
   it("warns about a big altitude jump to Deosai straight from the road", () => {
     const it2 = { ...base, stops: [{ slug: "skardu", nights: 0 }, { slug: "deosai-plains", nights: 1 }] };
-    const warnings = checkTrip(it2, buildTripPlan(it2));
+    const warnings = checkTrip(it2, buildTripPlan(it2, catalog));
     expect(warnings.some((w) => w.id.startsWith("altitude"))).toBe(true);
   });
 
   it("does not warn on a gentle trip that stays below 3,000 m", () => {
     const it2 = { ...base, stops: [{ slug: "hunza-valley", nights: 2 }, { slug: "passu-gulmit", nights: 1 }] };
-    const warnings = checkTrip(it2, buildTripPlan(it2));
+    const warnings = checkTrip(it2, buildTripPlan(it2, catalog));
     expect(warnings.some((w) => w.id.startsWith("altitude"))).toBe(false);
   });
 
   it("flags short notice", () => {
     const it2 = { ...base, stops: [{ slug: "nathiagali", nights: 1 }] };
-    const warnings = checkTrip(it2, buildTripPlan(it2), "2027-07-09");
+    const warnings = checkTrip(it2, buildTripPlan(it2, catalog), "2027-07-09");
     expect(warnings.some((w) => w.id === "notice")).toBe(true);
   });
 });
@@ -114,7 +119,7 @@ describe("checkTrip", () => {
 describe("estimateCost", () => {
   it("picks a Hiace for 5 travellers and adds a 10% buffer", () => {
     const it2 = { ...base, travellers: 5, stops: [{ slug: "nathiagali", nights: 1 }] };
-    const cost = estimateCost(it2, buildTripPlan(it2));
+    const cost = estimateCost(it2, buildTripPlan(it2, catalog));
     expect(cost.vehicle).toMatch(/Hiace/);
     expect(cost.buffer).toBe(Math.round((cost.stay + cost.transport + cost.food) * 0.1));
     expect(cost.perPerson).toBe(Math.round(cost.total / 5));
@@ -122,8 +127,8 @@ describe("estimateCost", () => {
 
   it("costs more at premium than economy", () => {
     const stops = [{ slug: "hunza-valley", nights: 3 }];
-    const eco = planTrip({ ...base, tier: "economy", stops }).cost.total;
-    const pre = planTrip({ ...base, tier: "premium", stops }).cost.total;
+    const eco = planTrip({ ...base, tier: "economy", stops }, catalog).cost.total;
+    const pre = planTrip({ ...base, tier: "premium", stops }, catalog).cost.total;
     expect(pre).toBeGreaterThan(eco);
   });
 });
@@ -131,13 +136,13 @@ describe("estimateCost", () => {
 describe("share links", () => {
   it("round-trips an itinerary", () => {
     const it2: Itinerary = { ...base, stops: [{ slug: "skardu", nights: 2 }, { slug: "shigar-valley", nights: 1 }] };
-    const parsed = parseSharedItinerary(new URLSearchParams(serializeItinerary(it2)))!;
+    const parsed = parseSharedItinerary(new URLSearchParams(serializeItinerary(it2)), catalog)!;
     expect(parsed.itinerary).toEqual(it2);
     expect(parsed.skipped).toEqual([]);
   });
 
   it("skips unknown places and clamps nights", () => {
-    const parsed = parseSharedItinerary(new URLSearchParams("plan=atlantis:2,skardu:99"))!;
+    const parsed = parseSharedItinerary(new URLSearchParams("plan=atlantis:2,skardu:99"), catalog)!;
     expect(parsed.skipped).toEqual(["atlantis"]);
     expect(parsed.itinerary.stops).toEqual([{ slug: "skardu", nights: 7 }]);
   });

@@ -10,11 +10,10 @@ import { DestinationCard } from "@/components/destinations/DestinationCard";
 import { DayTimeline } from "@/components/itinerary/DayTimeline";
 import { ElevationProfile } from "@/components/itinerary/ElevationProfile";
 import { LoadTemplateButton } from "@/components/itinerary/LoadTemplateButton";
-import { photos } from "@/data/photos";
 import { regions } from "@/data/regions";
 import { templates } from "@/data/templates";
-import { getAllDestinations, getDestinationsBySlugs } from "@/lib/destinations";
-import { planTrip } from "@/lib/itinerary";
+import { getCatalog, getDestinations } from "@/lib/data/destinations";
+import { makeCatalog, planTrip } from "@/lib/itinerary";
 import { MONTHS_LONG, MONTHS_SHORT, formatHours, formatPkr } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -23,7 +22,7 @@ export const metadata: Metadata = {
     "Plan Hunza, Skardu, Naran, Swat and more with real drive times, pass closures by month, altitude checks and a live budget in PKR.",
 };
 
-// Server Component: everything here is display. The only interactive parts
+// Server Component: it reads the destinations straight from the database. The only interactive parts
 // (heart buttons, "Open in builder") are small Client Components inside it.
 
 const FEATURED = ["hunza-valley", "fairy-meadows", "skardu", "saif-ul-malook", "neelum-arang-kel", "swat-kalam"];
@@ -35,28 +34,26 @@ const SEASONS = [
   { name: "Winter", months: "Dec–Feb", month: 1, line: "Snow in Nathiagali and Naltar. The Karakoram Highway stays open." },
 ];
 
-export default function HomePage() {
-  const all = getAllDestinations();
-  const featured = getDestinationsBySlugs(FEATURED);
+export default async function HomePage() {
+  const all = await getDestinations();
+  const catalog = makeCatalog(await getCatalog());
+  const pick = (slugs: string[]) => slugs.flatMap((slug) => all.find((d) => d.slug === slug) ?? []);
+  const featured = pick(FEATURED);
   const sample = templates[1];
-  const { plan, cost } = planTrip({
-    startDate: "2027-10-08",
-    startCity: "islamabad",
-    travellers: 4,
-    tier: "standard",
-    stops: sample.stops,
-  });
+  const { plan, cost } = planTrip(
+    { startDate: "2027-10-08", startCity: "islamabad", travellers: 4, tier: "standard", stops: sample.stops },
+    catalog,
+  );
 
   return (
     <>
       {/* Hero */}
       <section className="relative isolate flex min-h-[100svh] flex-col overflow-hidden bg-ink text-snow">
         <Image
-          src={photos.fairyMeadows.src}
-          alt={photos.fairyMeadows.alt}
+          src="/images/destinations/fairy-meadows.jpg"
+          alt="Nanga Parbat's snow face rising above the pine forest at Fairy Meadows"
           fill
           priority
-          placeholder="blur"
           sizes="100vw"
           className="-z-20 scale-105 object-cover object-[center_35%]"
         />
@@ -241,14 +238,17 @@ export default function HomePage() {
         />
         <div className="mt-12 grid gap-6 lg:grid-cols-3">
           {templates.map((template, i) => {
-            const { cost: templateCost, plan: templatePlan } = planTrip({
-              startDate: `2027-${String(template.bestMonth).padStart(2, "0")}-10`,
-              startCity: "islamabad",
-              travellers: 4,
-              tier: "standard",
-              stops: template.stops,
-            });
-            const stops = getDestinationsBySlugs(template.stops.map((s) => s.slug));
+            const { cost: templateCost, plan: templatePlan } = planTrip(
+              {
+                startDate: `2027-${String(template.bestMonth).padStart(2, "0")}-10`,
+                startCity: "islamabad",
+                travellers: 4,
+                tier: "standard",
+                stops: template.stops,
+              },
+              catalog,
+            );
+            const stops = pick(template.stops.map((s) => s.slug));
             return (
               <article key={template.id} className="relative flex flex-col overflow-hidden rounded-3xl border border-line bg-snow p-7 shadow-soft transition duration-300 hover:-translate-y-1 hover:shadow-lift">
                 <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-pine via-pine-bright to-apricot-bright" />

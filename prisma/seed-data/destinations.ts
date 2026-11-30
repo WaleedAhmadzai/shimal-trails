@@ -1,4 +1,4 @@
-import type { Destination, Month } from "@/types";
+import type { Month, SeedDestination } from "@/types";
 import { photos } from "./photos";
 
 // Altitudes, months and prices are approximate and checked against the
@@ -12,7 +12,7 @@ const range = (from: Month, to: Month) =>
 const FOREIGNER_GB =
   "Foreign visitors should carry their passport and visa; police check-posts on the Karakoram Highway register travellers.";
 
-export const destinations: Destination[] = [
+export const seedDestinations: SeedDestination[] = [
   {
     slug: "hunza-valley",
     name: "Hunza Valley",

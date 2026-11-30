@@ -11,11 +11,11 @@ import {
   DIFFICULTY_LABELS,
   EMPTY_FILTERS,
   filtersToQuery,
-  getAllDestinations,
   parseFilters,
   queryDestinations,
   suggestRelaxations,
-} from "@/lib/destinations";
+} from "@/lib/destination-filters";
+import { getDestinations } from "@/lib/data/destinations";
 import { MONTHS_LONG } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -34,11 +34,13 @@ const RELAX_LABELS = {
 } as const;
 
 /**
- * Server Component. The heading is static; the results depend on the URL's
- * search params, so they render inside <Suspense> and stream in.
+ * Server Component. It reads the destinations from the database; the
+ * results depend on the URL's search params and stream in inside <Suspense>.
  */
-export default function DestinationsPage({ searchParams }: PageProps<"/destinations">) {
-  const total = getAllDestinations().length;
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default async function DestinationsPage({ searchParams }: { searchParams: SearchParams }) {
+  const total = (await getDestinations()).length;
   return (
     <>
       <section className="relative overflow-hidden border-b border-line bg-gradient-to-b from-pine-soft/70 to-snow pt-32 pb-12 sm:pb-16">
@@ -67,10 +69,11 @@ export default function DestinationsPage({ searchParams }: PageProps<"/destinati
   );
 }
 
-async function Results({ searchParams }: { searchParams: PageProps<"/destinations">["searchParams"] }) {
+async function Results({ searchParams }: { searchParams: SearchParams }) {
   const filters = parseFilters(await searchParams);
-  const results = queryDestinations(filters);
-  const suggestions = results.length === 0 ? suggestRelaxations(filters) : [];
+  const all = await getDestinations();
+  const results = queryDestinations(all, filters);
+  const suggestions = results.length === 0 ? suggestRelaxations(all, filters) : [];
 
   return (
     <>

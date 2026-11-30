@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { BuilderSkeleton, ItineraryBuilder } from "@/components/itinerary/ItineraryBuilder";
+import { getCurrentUser } from "@/lib/auth/session";
 
 export const metadata: Metadata = {
   title: "Itinerary builder",
@@ -9,7 +10,8 @@ export const metadata: Metadata = {
 };
 
 /** Server Component shell; the interactive builder inside is a Client Component. */
-export default function ItineraryPage() {
+export default async function ItineraryPage() {
+  const user = await getCurrentUser();
   return (
     <div className="container-page pt-28 pb-32 lg:pb-24">
       <header className="mb-10 max-w-3xl">
@@ -26,7 +28,7 @@ export default function ItineraryPage() {
       </header>
       {/* The builder reads the URL (shared links), so it sits inside Suspense. */}
       <Suspense fallback={<BuilderSkeleton />}>
-        <ItineraryBuilder />
+        <ItineraryBuilder signedIn={Boolean(user)} />
       </Suspense>
     </div>
   );

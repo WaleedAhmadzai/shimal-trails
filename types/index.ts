@@ -1,5 +1,3 @@
-import type { StaticImageData } from "next/image";
-
 export type RegionId = "gilgit-baltistan" | "khyber-pakhtunkhwa" | "azad-kashmir" | "galiyat";
 export type Difficulty = "easy" | "moderate" | "challenging";
 export type Tier = "economy" | "standard" | "premium";
@@ -7,7 +5,8 @@ export type Month = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 export type StartCity = "islamabad" | "lahore";
 
 export interface Photo {
-  src: StaticImageData;
+  /** Public path ("/images/…") or an uploaded image ("/api/images/<id>"). */
+  src: string;
   alt: string;
   author: string;
   licence: string;
@@ -21,6 +20,10 @@ export interface Region {
 }
 
 export interface Destination {
+  /** Database id (MongoDB ObjectId as a string). */
+  id: string;
+  /** Unpublished destinations are visible to admins only. */
+  published: boolean;
   slug: string;
   name: string;
   /** Other spellings people search for. */
@@ -52,6 +55,34 @@ export interface Destination {
   photo?: Photo;
   sources: string[];
 }
+
+/** A destination as written in the seed file, before it has a database id. */
+export type SeedDestination = Omit<Destination, "id" | "published">;
+
+/**
+ * The slim destination shape sent to the browser for the itinerary builder:
+ * everything the planner needs, without the long text fields.
+ */
+export type CatalogDestination = Pick<
+  Destination,
+  | "id"
+  | "slug"
+  | "name"
+  | "aliases"
+  | "region"
+  | "nodeId"
+  | "altitudeM"
+  | "bestMonths"
+  | "openMonths"
+  | "closureNote"
+  | "recommendedNights"
+  | "costPerNightPkr"
+  | "photo"
+>;
+
+export type Role = "USER" | "OPERATOR" | "ADMIN";
+
+export type TripRequestStatus = "NEW" | "QUOTED" | "ACCEPTED" | "CANCELLED" | "CLOSED";
 
 export interface RoadNode {
   id: string;

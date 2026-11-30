@@ -1,5 +1,5 @@
 import { LIMITS } from "@/data/pricing";
-import { getDestinationBySlug } from "@/lib/destinations";
+import type { Catalog } from "./days";
 import type { Itinerary, StartCity, Tier } from "@/types";
 
 const TIERS: Tier[] = ["economy", "standard", "premium"];
@@ -23,7 +23,7 @@ export interface ParsedShare {
 }
 
 /** Parse a shared link. Unknown places are skipped and reported. */
-export function parseSharedItinerary(search: URLSearchParams): ParsedShare | null {
+export function parseSharedItinerary(search: URLSearchParams, catalog: Catalog): ParsedShare | null {
   const raw = search.get("plan");
   if (!raw) return null;
   const skipped: string[] = [];
@@ -33,7 +33,7 @@ export function parseSharedItinerary(search: URLSearchParams): ParsedShare | nul
     .flatMap((part) => {
       const [slug, nightsText] = part.split(":");
       const nights = Number(nightsText);
-      if (!slug || !getDestinationBySlug(slug)) {
+      if (!slug || !catalog.has(slug)) {
         if (slug) skipped.push(slug);
         return [];
       }

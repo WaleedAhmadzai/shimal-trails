@@ -22,21 +22,22 @@ import { FavouriteButton } from "@/components/destinations/FavouriteButton";
 import { PhotoCredit } from "@/components/destinations/PhotoCredit";
 import { SeasonBar } from "@/components/destinations/SeasonBar";
 import { AddToItineraryButton } from "@/components/itinerary/AddToItineraryButton";
+import { Reviews } from "@/components/reviews/Reviews";
 import { TIER_LABELS, TIER_NOTES } from "@/data/pricing";
 import { getRegion } from "@/data/regions";
-import { getAllDestinations, getDestinationBySlug, nearbyDestinations } from "@/lib/destinations";
+import { getCurrentUser } from "@/lib/auth/session";
+import { getDestinationBySlug, getDestinations } from "@/lib/data/destinations";
+import { listReviews } from "@/lib/services/reviews";
+import { nearbyDestinations } from "@/lib/destination-filters";
 import { findRoute, getNode, getPass } from "@/lib/itinerary/roads";
 import { formatAltitude, formatHours, formatPkr, monthRanges } from "@/lib/utils";
 import type { Tier } from "@/types";
 
-/** Pre-build all 18 detail pages at build time. */
-export function generateStaticParams() {
-  return getAllDestinations().map((d) => ({ slug: d.slug }));
-}
+type Props = { params: Promise<{ slug: string }> };
 
-export async function generateMetadata({ params }: PageProps<"/destinations/[slug]">): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params;
-  const destination = getDestinationBySlug(slug);
+  const destination = await getDestinationBySlug(slug);
   if (!destination) return { title: "Destination not found" };
   return {
     title: `${destination.name}: when to go, how to get there, costs`,
@@ -44,19 +45,21 @@ export async function generateMetadata({ params }: PageProps<"/destinations/[slu
     openGraph: {
       title: destination.name,
       description: destination.summary,
-      images: destination.photo ? [{ url: destination.photo.src.src, alt: destination.photo.alt }] : undefined,
+      images: destination.photo ? [{ url: destination.photo.src, alt: destination.photo.alt }] : undefined,
     },
   };
 }
 
-export default async function DestinationPage({ params }: PageProps<"/destinations/[slug]">) {
+export default async function DestinationPage({ params }: Props) {
   const { slug } = await params;
-  const destination = getDestinationBySlug(slug);
+  // Read this destination from the database; unknown slugs show the 404 page.
+  const destination = await getDestinationBySlug(slug);
   if (!destination) notFound();
 
   const region = getRegion(destination.region);
   const route = findRoute("islamabad", destination.nodeId, destination.bestMonths[0]);
-  const nearby = nearbyDestinations(destination);
+  const nearby = nearbyDestinations(await getDestinations(), destination);
+  const [reviews, viewer] = await Promise.all([listReviews(destination.id), getCurrentUser()]);
   const tiers: Tier[] = ["economy", "standard", "premium"];
 
   const jsonLd = {
@@ -253,8 +256,24 @@ export default async function DestinationPage({ params }: PageProps<"/destinatio
         </div>
       </section>
 
+      {/* Reviews */}
+      <section id="reviews" className="border-t border-line bg-paper-2/60">
+        <div className="container-page py-16 sm:py-20">
+          <SectionHeading eyebrow="From travellers" title="Reviews" />
+          <div className="mt-10">
+            <Reviews
+              destinationId={destination.id}
+              destinationSlug={destination.slug}
+              destinationName={destination.name}
+              reviews={reviews}
+              viewer={viewer}
+            />
+          </div>
+        </div>
+      </section>
+
       {/* Nearby */}
-      <section className="container-page pb-28 sm:pb-24">
+      <section className="container-page pt-16 pb-28 sm:pt-20 sm:pb-24">
         <SectionHeading eyebrow="Combine with" title="Nearby destinations" />
         <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {nearby.map((d) => (

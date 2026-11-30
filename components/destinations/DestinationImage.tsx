@@ -4,22 +4,22 @@ import { cn, formatAltitude } from "@/lib/utils";
 import type { Destination } from "@/types";
 
 export interface DestinationImageProps {
-  destination: Destination;
+  destination: Pick<Destination, "slug" | "name" | "altitudeM" | "photo">;
   sizes: string;
   priority?: boolean;
   className?: string;
 }
 
 const POSTER_TONES = [
-  "from-[#1d3b37] to-[#0e1a17]",
+  "from-pine to-pine-deep",
   "from-[#3a2f26] to-[#141110]",
-  "from-[#203247] to-[#0d141d]",
-  "from-[#2f3a28] to-[#11160f]",
+  "from-glacier to-pine-deep",
+  "from-pine-deep to-ink",
 ];
 
 /**
- * The destination photo through next/image, or, until a licensed photo is
- * added, a designed contour poster with the place's altitude.
+ * The destination photo through next/image, or, when a destination has no
+ * photo yet, a designed contour poster with the place's altitude.
  */
 export function DestinationImage({ destination, sizes, priority = false, className }: DestinationImageProps) {
   if (destination.photo) {
@@ -29,7 +29,8 @@ export function DestinationImage({ destination, sizes, priority = false, classNa
         alt={destination.photo.alt}
         sizes={sizes}
         priority={priority}
-        placeholder="blur"
+        // Photos uploaded by an admin are served from the database as they are.
+        unoptimized={destination.photo.src.startsWith("/api/")}
         fill
         className={cn("object-cover", className)}
       />

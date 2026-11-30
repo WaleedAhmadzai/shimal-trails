@@ -4,8 +4,7 @@ import { HeartHandshake, Leaf, Mountain, Signal, ThermometerSnowflake, TriangleA
 import { Button } from "@/components/common/Button";
 import { SectionHeading } from "@/components/common/SectionHeading";
 import { TeamCard } from "@/components/common/TeamCard";
-import { destinations } from "@/data/destinations";
-import { photos } from "@/data/photos";
+import { getDestinations } from "@/lib/data/destinations";
 import { team } from "@/data/team";
 
 export const metadata: Metadata = {
@@ -26,11 +25,12 @@ const SAFETY = [
   { icon: Signal, title: "Connectivity", text: "Signal disappears in valleys and on passes. Tell someone your plan and print your itinerary before you go." },
 ];
 
-export default function AboutPage() {
+export default async function AboutPage() {
+  const destinations = await getDestinations();
   return (
     <>
       <section className="relative isolate overflow-hidden bg-ink pt-32 pb-20 text-snow sm:pb-28">
-        <Image src={photos.margalla.src} alt={photos.margalla.alt} fill placeholder="blur" sizes="100vw" className="-z-20 object-cover opacity-50" />
+        <Image src="/images/destinations/margalla-sunrise-hike.jpg" alt="Green Margalla Hills sloping down towards Islamabad" fill sizes="100vw" className="-z-20 object-cover opacity-50" />
         <div className="absolute inset-0 -z-10 bg-gradient-to-t from-pine-deep via-ink/65 to-ink/30" />
         <div className="container-page">
           <p className="eyebrow mb-4 flex items-center gap-2 text-snow/70">

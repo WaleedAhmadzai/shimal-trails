@@ -1,11 +1,11 @@
-import { destinations } from "@/data/destinations";
 import { regions } from "@/data/regions";
 import type { Destination, Difficulty, RegionId } from "@/types";
 import { LIMITS } from "@/data/pricing";
 import { hoursFromIslamabad } from "./itinerary/roads";
 
-// The only way pages read destination data. In Track B these functions
-// query a database instead, and no page has to change.
+// Pure search, filter and sort helpers. They take the list of destinations
+// as an argument, so the same code runs on the server (with rows from the
+// database), in the browser and in unit tests.
 
 export type SortKey = "recommended" | "name" | "drive" | "altitude" | "lowest" | "budget";
 
@@ -45,18 +45,6 @@ export const EMPTY_FILTERS: DestinationFilters = {
   family: false,
   sort: "recommended",
 };
-
-export function getAllDestinations(): Destination[] {
-  return destinations;
-}
-
-export function getDestinationBySlug(slug: string): Destination | undefined {
-  return destinations.find((d) => d.slug === slug);
-}
-
-export function getDestinationsBySlugs(slugs: string[]) {
-  return slugs.map(getDestinationBySlug).filter((d): d is Destination => Boolean(d));
-}
 
 /** Shortest sensible trip length: there, the recommended nights, and back. */
 export function minTripDays(destination: Destination) {
@@ -115,18 +103,18 @@ export function sortDestinations(list: Destination[], sort: SortKey) {
   }
 }
 
-export function queryDestinations(f: DestinationFilters) {
-  return sortDestinations(filterDestinations(destinations, f), f.sort);
+export function queryDestinations(list: Destination[], f: DestinationFilters) {
+  return sortDestinations(filterDestinations(list, f), f.sort);
 }
 
 /** For an empty result: how many results each filter would give if removed. */
-export function suggestRelaxations(f: DestinationFilters) {
+export function suggestRelaxations(list: Destination[], f: DestinationFilters) {
   const keys = ["q", "region", "month", "difficulty", "days", "family"] as const;
   return keys
     .filter((key) => Boolean(f[key]))
     .map((key) => ({
       key,
-      count: filterDestinations(destinations, { ...f, [key]: EMPTY_FILTERS[key] }).length,
+      count: filterDestinations(list, { ...f, [key]: EMPTY_FILTERS[key] }).length,
     }))
     .filter((s) => s.count > 0)
     .sort((a, b) => b.count - a.count);
@@ -168,8 +156,8 @@ export function filtersToQuery(f: DestinationFilters) {
   return query ? `?${query}` : "";
 }
 
-export function nearbyDestinations(destination: Destination, count = 3) {
-  return destinations
+export function nearbyDestinations(list: Destination[], destination: Destination, count = 3) {
+  return list
     .filter((d) => d.slug !== destination.slug)
     .map((d) => ({
       d,

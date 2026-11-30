@@ -2,15 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Button } from "@/components/common/Button";
 import { Topography } from "@/components/common/Topography";
-import { getDestinationsBySlugs } from "@/lib/destinations";
+import { getDestinationsBySlugs } from "@/lib/data/destinations";
 
 export const metadata: Metadata = {
   title: "Page not found",
   description: "This trail does not exist. Find your way back to a real destination.",
 };
 
-export default function NotFound() {
-  const popular = getDestinationsBySlugs(["hunza-valley", "skardu", "fairy-meadows", "naran-kaghan"]);
+export default async function NotFound() {
+  const popular = await getDestinationsBySlugs(["hunza-valley", "skardu", "fairy-meadows", "naran-kaghan"]);
   return (
     <section className="relative flex min-h-[85svh] items-center overflow-hidden bg-pine-deep pt-24 text-snow">
       <Topography seed={9} className="text-snow/[0.08]" />

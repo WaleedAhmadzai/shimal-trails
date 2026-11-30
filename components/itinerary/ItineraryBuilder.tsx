@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { ArrowRight, Copy, Minus, Plus, Printer, RotateCcw, Share2 } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { SelectField } from "@/components/common/SelectField";
+import { useCatalog } from "@/context/CatalogProvider";
 import { useFavourites } from "@/context/FavouritesProvider";
 import { todayIso, useItinerary } from "@/context/ItineraryProvider";
 import { useToast } from "@/context/ToastProvider";
@@ -18,6 +19,7 @@ import { DayTimeline } from "./DayTimeline";
 import { DestinationPicker } from "./DestinationPicker";
 import { ElevationProfile } from "./ElevationProfile";
 import { ItineraryStop } from "./ItineraryStop";
+import { SaveItineraryPanel } from "./SaveItineraryPanel";
 import { TripSummary } from "./TripSummary";
 import { WarningList } from "./WarningList";
 
@@ -26,7 +28,12 @@ import { WarningList } from "./WarningList";
 // The route, days, cost and warnings are recomputed from that state by the
 // pure functions in lib/itinerary on every change.
 
-export function ItineraryBuilder() {
+export interface ItineraryBuilderProps {
+  /** Whether a user is signed in (decided on the server). */
+  signedIn: boolean;
+}
+
+export function ItineraryBuilder({ signedIn }: ItineraryBuilderProps) {
   const store = useItinerary();
   const { favourites } = useFavourites();
   const { notify } = useToast();
@@ -35,9 +42,10 @@ export function ItineraryBuilder() {
   const [dismissedShare, setDismissedShare] = useState(false);
   const { itinerary, hydrated } = store;
 
-  const shared = useMemo(() => parseSharedItinerary(new URLSearchParams(searchParams.toString())), [searchParams]);
+  const { bySlug } = useCatalog();
+  const shared = useMemo(() => parseSharedItinerary(new URLSearchParams(searchParams.toString()), bySlug), [searchParams, bySlug]);
   const today = hydrated ? todayIso() : itinerary.startDate;
-  const { plan, cost, warnings } = useMemo(() => planTrip(itinerary, today), [itinerary, today]);
+  const { plan, cost, warnings } = useMemo(() => planTrip(itinerary, bySlug, today), [itinerary, bySlug, today]);
   const month = monthOf(itinerary.startDate);
 
   if (!hydrated) return <BuilderSkeleton />;
@@ -218,6 +226,7 @@ export function ItineraryBuilder() {
                 </button>
               </div>
             </TripSummary>
+            <SaveItineraryPanel signedIn={signedIn} />
             <section aria-label="Checks" className="rounded-3xl border border-line bg-snow p-5">
               <h2 className="mb-3 font-sans text-base font-medium">Checks for {MONTHS_LONG[month - 1]}</h2>
               <WarningList warnings={warnings} />

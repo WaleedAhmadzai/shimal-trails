@@ -10,11 +10,13 @@ export interface ConfirmationDialogProps {
   name: string;
   contactBy: string;
   summary: string;
+  /** Where the saved request can be viewed. */
+  href: string;
   onClose: () => void;
 }
 
 /** Client Component: a native <dialog> opened and closed from state. */
-export function ConfirmationDialog({ open, reference, name, contactBy, summary, onClose }: ConfirmationDialogProps) {
+export function ConfirmationDialog({ open, reference, name, contactBy, summary, href, onClose }: ConfirmationDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -59,12 +61,10 @@ export function ConfirmationDialog({ open, reference, name, contactBy, summary, 
             <dd className="sm:text-right">{summary}</dd>
           </div>
         </dl>
-        <p className="mt-4 text-xs text-muted">This is a demo: nothing was sent and no details were stored.</p>
+        <p className="mt-4 text-xs text-muted">Your request is saved. You can follow it, and any quotes, from your dashboard.</p>
         <div className="mt-7 flex flex-col gap-2 sm:flex-row">
-          <Button variant="pine" onClick={onClose} className="flex-1">Done</Button>
-          <Button href="/destinations" variant="outline" className="flex-1" onClick={onClose}>
-            Keep exploring
-          </Button>
+          <Button href={href} variant="pine" className="flex-1">View my request</Button>
+          <Button variant="outline" onClick={onClose} className="flex-1">Close</Button>
         </div>
       </div>
     </dialog>

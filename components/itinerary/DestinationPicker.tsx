@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Plus, Search } from "lucide-react";
-import { getAllDestinations } from "@/lib/destinations";
+import { useCatalog } from "@/context/CatalogProvider";
 import { cn, formatAltitude, monthOf } from "@/lib/utils";
 
 export interface DestinationPickerProps {
@@ -18,7 +18,8 @@ export function DestinationPicker({ exclude, favourites, startDate, onPick }: De
   const [query, setQuery] = useState("");
   const month = monthOf(startDate);
   const q = query.trim().toLowerCase();
-  const options = getAllDestinations()
+  const { list } = useCatalog();
+  const options = list
     .filter((d) => !exclude.includes(d.slug))
     .filter((d) => !q || [d.name, ...d.aliases].some((text) => text.toLowerCase().includes(q)))
     .sort((a, b) => Number(favourites.includes(b.slug)) - Number(favourites.includes(a.slug)));

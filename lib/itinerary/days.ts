@@ -1,11 +1,10 @@
 import { LIMITS } from "@/data/pricing";
-import { getDestinationBySlug } from "@/lib/destinations";
 import { addDays, monthOf } from "@/lib/utils";
-import type { Day, Destination, Itinerary, Leg } from "@/types";
+import type { CatalogDestination, Day, Itinerary, Leg } from "@/types";
 import { findRoute, getNode, getPass, routeToLeg, type Route } from "./roads";
 
 export interface ResolvedStop {
-  destination: Destination;
+  destination: CatalogDestination;
   nights: number;
 }
 
@@ -17,9 +16,16 @@ export interface TripPlan {
   totalDriveHours: number;
 }
 
-export function resolveStops(itinerary: Itinerary): ResolvedStop[] {
+/** Destinations by slug: the planner looks every stop up in this. */
+export type Catalog = ReadonlyMap<string, CatalogDestination>;
+
+export function makeCatalog(list: CatalogDestination[]): Catalog {
+  return new Map(list.map((d) => [d.slug, d]));
+}
+
+export function resolveStops(itinerary: Itinerary, catalog: Catalog): ResolvedStop[] {
   return itinerary.stops.flatMap((s) => {
-    const destination = getDestinationBySlug(s.slug);
+    const destination = catalog.get(s.slug);
     return destination ? [{ destination, nights: s.nights }] : [];
   });
 }
@@ -36,8 +42,8 @@ const nodeName = (id: string) => getNode(id)?.name ?? id;
  * each leg is driven in days of at most 9 hours (longer legs get an overnight
  * in a transit town), each stop adds its nights, and the trip ends back home.
  */
-export function buildTripPlan(itinerary: Itinerary): TripPlan {
-  const stops = resolveStops(itinerary);
+export function buildTripPlan(itinerary: Itinerary, catalog: Catalog): TripPlan {
+  const stops = resolveStops(itinerary, catalog);
   const month = monthOf(itinerary.startDate);
   const days: Day[] = [];
   const legs: Leg[] = [];

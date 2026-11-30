@@ -1,70 +1,59 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore } from "react";
-import { getDestinationBySlug } from "@/lib/destinations";
+import { createContext, useCallback, useContext, useMemo, useOptimistic, useTransition } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { toggleFavouriteAction } from "@/lib/actions/account";
 
-// Client Component: favourites are personal state kept in localStorage.
-// localStorage is an external store, so we read it with
-// useSyncExternalStore: the server renders "no favourites", the browser
-// then shows the saved ones without a hydration mismatch.
-
-const STORAGE_KEY = "shimal:favourites:v1";
-const EMPTY: string[] = [];
-const listeners = new Set<() => void>();
-let cachedRaw: string | null = null;
-let cachedValue: string[] = EMPTY;
-
-function read(): string[] {
-  const raw = window.localStorage.getItem(STORAGE_KEY);
-  if (raw === cachedRaw) return cachedValue;
-  cachedRaw = raw;
-  try {
-    const parsed = JSON.parse(raw ?? "[]");
-    cachedValue = Array.isArray(parsed)
-      ? parsed.filter((s): s is string => typeof s === "string" && Boolean(getDestinationBySlug(s)))
-      : EMPTY;
-  } catch {
-    cachedValue = EMPTY; // Corrupted data: start with no favourites.
-  }
-  return cachedValue;
-}
-
-function write(next: string[]) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  listeners.forEach((listener) => listener());
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener("storage", listener); // other tabs
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", listener);
-  };
-}
+// Client Component: favourites belong to the signed-in user and live in the
+// database. The server layout passes the saved list in; a click updates the
+// heart immediately (useOptimistic) while a Server Action saves the change.
+// Visitors who are not signed in are sent to the login page and come back.
 
 interface FavouritesContextValue {
   favourites: string[];
+  signedIn: boolean;
   isFavourite: (slug: string) => boolean;
-  /** Returns true when the place was added, false when removed. */
-  toggle: (slug: string) => boolean;
+  /** Returns "added", "removed", or "login" when the visitor must sign in first. */
+  toggle: (slug: string) => "added" | "removed" | "login";
 }
 
 const FavouritesContext = createContext<FavouritesContextValue | null>(null);
 
-export function FavouritesProvider({ children }: { children: React.ReactNode }) {
-  const favourites = useSyncExternalStore(subscribe, read, () => EMPTY);
+export interface FavouritesProviderProps {
+  /** Slugs saved in the database for the current user. */
+  initial: string[];
+  signedIn: boolean;
+  children: React.ReactNode;
+}
 
-  const toggle = useCallback((slug: string) => {
-    const current = read();
-    const adding = !current.includes(slug);
-    write(adding ? [...current, slug] : current.filter((s) => s !== slug));
-    return adding;
-  }, []);
+export function FavouritesProvider({ initial, signedIn, children }: FavouritesProviderProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const [, startTransition] = useTransition();
+  const [favourites, applyOptimistic] = useOptimistic(initial, (current: string[], change: { slug: string; add: boolean }) =>
+    change.add ? [...current, change.slug] : current.filter((s) => s !== change.slug),
+  );
+
+  const toggle = useCallback(
+    (slug: string) => {
+      if (!signedIn) {
+        router.push(`/login?callbackUrl=${encodeURIComponent(pathname)}`);
+        return "login" as const;
+      }
+      const add = !favourites.includes(slug);
+      startTransition(async () => {
+        applyOptimistic({ slug, add });
+        await toggleFavouriteAction(slug, add);
+        router.refresh();
+      });
+      return add ? ("added" as const) : ("removed" as const);
+    },
+    [signedIn, favourites, router, pathname, applyOptimistic],
+  );
 
   const value = useMemo<FavouritesContextValue>(
-    () => ({ favourites, isFavourite: (slug) => favourites.includes(slug), toggle }),
-    [favourites, toggle],
+    () => ({ favourites, signedIn, isFavourite: (slug) => favourites.includes(slug), toggle }),
+    [favourites, signedIn, toggle],
   );
 
   return <FavouritesContext.Provider value={value}>{children}</FavouritesContext.Provider>;

@@ -24,8 +24,9 @@ export function FavouriteButton({ slug, name, variant = "glass", className }: Fa
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();
-        const added = toggle(slug);
-        notify(added ? `Saved ${name} to favourites` : `Removed ${name} from favourites`);
+        const result = toggle(slug);
+        if (result === "login") notify("Sign in to save favourites");
+        else notify(result === "added" ? `Saved ${name} to favourites` : `Removed ${name} from favourites`, { label: "View", href: "/dashboard/favourites" });
       }}
       aria-pressed={active}
       aria-label={active ? `Remove ${name} from favourites` : `Save ${name} to favourites`}

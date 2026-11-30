@@ -5,7 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, ArrowRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/common/Button";
 import { TripSummary } from "@/components/itinerary/TripSummary";
+import { useCatalog } from "@/context/CatalogProvider";
 import { todayIso, useItinerary } from "@/context/ItineraryProvider";
+import { createTripRequestAction } from "@/lib/actions/trips";
 import { LIMITS, TIER_LABELS, TIER_NOTES } from "@/data/pricing";
 import { planTrip } from "@/lib/itinerary";
 import { addDays, cn, formatDate } from "@/lib/utils";
@@ -21,18 +23,40 @@ import type { Tier, TripRequest, TripRequestErrors } from "@/types";
 import { ConfirmationDialog } from "./ConfirmationDialog";
 import { FormField } from "./FormField";
 
-// Client Component: every input is controlled by useState, fields are
-// validated on blur and on submit, and the "send" is simulated in state.
+// Client Component: every input is controlled by useState and validated on
+// blur and on submit for instant feedback. The request itself is saved by a
+// Server Action, which validates everything again and recalculates the trip
+// on the server (the browser's numbers are never trusted).
 
 const CONTACT_LABELS = { whatsapp: "WhatsApp", call: "phone call", email: "email" } as const;
 
-export function TripRequestForm() {
-  const { itinerary, hydrated } = useItinerary();
-  const [form, setForm] = useState<TripRequest>(EMPTY_REQUEST);
+// Server field names → the form's field names, for showing server errors.
+const SERVER_FIELDS: Record<string, keyof TripRequest> = {
+  fullName: "fullName",
+  mobile: "mobile",
+  email: "email",
+  pickupCity: "pickupOther",
+  notes: "requests",
+  startDate: "startDate",
+  "trip.startDate": "startDate",
+  "trip.travellers": "travellers",
+  "trip.tier": "tier",
+};
+
+export interface TripRequestFormProps {
+  /** The signed-in user's name and email, to prefill the form. */
+  defaults: { fullName: string; email: string };
+}
+
+export function TripRequestForm({ defaults }: TripRequestFormProps) {
+  const { itinerary, savedId, hydrated } = useItinerary();
+  const { bySlug } = useCatalog();
+  const [form, setForm] = useState<TripRequest>({ ...EMPTY_REQUEST, ...defaults });
   const [errors, setErrors] = useState<TripRequestErrors>({});
+  const [serverError, setServerError] = useState<string | null>(null);
   const [touched, setTouched] = useState<Partial<Record<keyof TripRequest, boolean>>>({});
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
-  const [submitted, setSubmitted] = useState<{ reference: string; name: string; contactBy: string; summary: string } | null>(null);
+  const [submitted, setSubmitted] = useState<{ id: string; reference: string; name: string; contactBy: string; summary: string } | null>(null);
   const [prefilled, setPrefilled] = useState(false);
   const [failedAttempts, setFailedAttempts] = useState(0);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -46,7 +70,7 @@ export function TripRequestForm() {
   }, [failedAttempts]);
 
   const today = hydrated ? todayIso() : "2026-01-01";
-  const trip = useMemo(() => planTrip(itinerary, today), [itinerary, today]);
+  const trip = useMemo(() => planTrip(itinerary, bySlug, today), [itinerary, bySlug, today]);
   const hasPlan = trip.plan.stops.length > 0;
 
   // Fill dates and group size from the itinerary once it has loaded.
@@ -76,8 +100,9 @@ export function TripRequestForm() {
     setErrors((prev) => ({ ...prev, [field]: validateField(field, form, today) }));
   };
 
-  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setServerError(null);
     const found = validateTripRequest(form, today);
     setErrors(found);
     setTouched(Object.fromEntries(VALIDATED_FIELDS.map((f) => [f, true])));
@@ -86,22 +111,55 @@ export function TripRequestForm() {
       setFailedAttempts((n) => n + 1);
       return;
     }
+    if (!hasPlan) {
+      setServerError("Add at least one destination to your itinerary before asking for a quote.");
+      setFailedAttempts((n) => n + 1);
+      return;
+    }
+
     setStatus("sending");
-    window.setTimeout(() => {
-      const reference = `ST-2026-${String(Math.floor(10000 + Math.random() * 90000))}`;
-      setSubmitted({
-        reference,
-        name: form.fullName.trim(),
-        contactBy: CONTACT_LABELS[form.contactBy],
-        summary: hasPlan
-          ? `${trip.plan.stops.map((s) => s.destination.name).join(", ")} · ${trip.plan.days.length} days from ${formatDate(form.startDate)}`
-          : `Custom trip from ${formatDate(form.startDate)} for ${form.travellers}`,
-      });
-      setStatus("sent");
-      setForm({ ...EMPTY_REQUEST, startDate: form.startDate, travellers: form.travellers, tier: form.tier });
-      setTouched({});
-      setErrors({});
-    }, 900);
+    const result = await createTripRequestAction({
+      fullName: form.fullName,
+      mobile: form.mobile,
+      email: form.email,
+      contactBy: form.contactBy,
+      pickupCity: form.pickupCity === "Other" ? form.pickupOther : form.pickupCity,
+      notes: form.requests || undefined,
+      itineraryId: savedId ?? undefined,
+      trip: {
+        startDate: form.startDate,
+        startCity: itinerary.startCity,
+        travellers: Number(form.travellers),
+        tier: form.tier,
+        stops: itinerary.stops,
+      },
+    });
+
+    if (!result.ok || !result.id || !result.reference) {
+      // Show what the server rejected next to the matching fields.
+      const fromServer: TripRequestErrors = {};
+      for (const [key, message] of Object.entries(result.fields ?? {})) {
+        const field = SERVER_FIELDS[key];
+        if (field) fromServer[field] = message;
+      }
+      setErrors(fromServer);
+      setServerError(result.message ?? "We could not send your request. Please try again.");
+      setStatus("idle");
+      setFailedAttempts((n) => n + 1);
+      return;
+    }
+
+    setSubmitted({
+      id: result.id,
+      reference: result.reference,
+      name: form.fullName.trim(),
+      contactBy: CONTACT_LABELS[form.contactBy],
+      summary: `${trip.plan.stops.map((s) => s.destination.name).join(", ")} · ${trip.plan.days.length} days from ${formatDate(form.startDate)}`,
+    });
+    setStatus("sent");
+    setForm({ ...EMPTY_REQUEST, ...defaults, startDate: form.startDate, travellers: form.travellers, tier: form.tier });
+    setTouched({});
+    setErrors({});
   };
 
   const errorList = VALIDATED_FIELDS.filter((f) => errors[f]);
@@ -109,7 +167,7 @@ export function TripRequestForm() {
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_24rem] lg:items-start">
       <form noValidate onSubmit={handleSubmit} className="space-y-8" aria-describedby="form-note">
-        {errorList.length > 0 && (
+        {(errorList.length > 0 || serverError) && (
           <div
             ref={summaryRef}
             tabIndex={-1}
@@ -117,8 +175,10 @@ export function TripRequestForm() {
             className="rounded-2xl border border-danger/30 bg-danger-soft p-5 text-danger outline-none"
           >
             <p className="flex items-center gap-2 font-medium">
-              <AlertCircle className="size-5" aria-hidden />
-              Please fix {errorList.length} {errorList.length === 1 ? "field" : "fields"}
+              <AlertCircle className="size-5 shrink-0" aria-hidden />
+              {errorList.length > 0
+                ? `Please fix ${errorList.length} ${errorList.length === 1 ? "field" : "fields"}`
+                : serverError}
             </p>
             <ul className="mt-2 list-disc space-y-1 pl-7 text-sm">
               {errorList.map((f) => (
@@ -256,7 +316,7 @@ export function TripRequestForm() {
             )}
           </Button>
           <p id="form-note" className="text-xs text-muted">
-            Demo: this form validates in your browser and shows a confirmation. Nothing is sent or stored.
+            Your request is saved to your account. Operators see your phone and email only after you accept their quote.
           </p>
         </div>
       </form>
@@ -272,7 +332,7 @@ export function TripRequestForm() {
           <div className="rounded-3xl border border-dashed border-line-strong bg-snow/60 p-6">
             <p className="font-display text-2xl">No itinerary yet</p>
             <p className="mt-2 text-sm text-muted">
-              You can still send a request, but operators reply faster when they can see your plan.
+              A quote needs a plan. Add at least one destination in the builder, then come back here.
             </p>
             <Button href="/itinerary" variant="outline" size="sm" className="mt-4">Build an itinerary</Button>
           </div>
@@ -286,6 +346,7 @@ export function TripRequestForm() {
           name={submitted.name}
           contactBy={submitted.contactBy}
           summary={submitted.summary}
+          href={`/dashboard/requests/${submitted.id}`}
           onClose={() => setStatus("idle")}
         />
       )}

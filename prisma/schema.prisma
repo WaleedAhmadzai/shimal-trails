@@ -1,0 +1,276 @@
+// Shimal Trails data model (MongoDB through Prisma).
+//
+// Relations at a glance:
+//   User 1 ─── n Itinerary 1 ─── n ItineraryStop n ─── 1 Destination
+//   User 1 ─── n TripRequest 1 ─── n Quote n ─── 1 User (operator)
+//   User 1 ─── n Review n ─── 1 Destination
+//   User n ─── n Destination   (favourites)
+//   Destination n ─── n Tag
+//
+// MongoDB has no SQL migrations: the schema is applied with `prisma db push`.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mongodb"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  USER
+  OPERATOR
+  ADMIN
+}
+
+enum Region {
+  GILGIT_BALTISTAN
+  KHYBER_PAKHTUNKHWA
+  AZAD_KASHMIR
+  GALIYAT
+}
+
+enum Difficulty {
+  EASY
+  MODERATE
+  CHALLENGING
+}
+
+enum Tier {
+  ECONOMY
+  STANDARD
+  PREMIUM
+}
+
+enum TripRequestStatus {
+  NEW
+  QUOTED
+  ACCEPTED
+  CANCELLED
+  CLOSED
+}
+
+enum QuoteStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+type Coordinates {
+  lat Float
+  lng Float
+}
+
+type NightlyCost {
+  economy  Int
+  standard Int
+  premium  Int
+}
+
+type Photo {
+  src       String
+  alt       String
+  author    String
+  licence   String
+  sourceUrl String
+}
+
+/// One stop of a trip as it was when the request was sent.
+type RequestStop {
+  slug   String
+  name   String
+  nights Int
+}
+
+model User {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  email           String   @unique
+  /// bcrypt hash. Null for accounts created through Google sign-in.
+  passwordHash    String?
+  role            Role     @default(USER)
+  image           String?
+  /// Only for operators: company name and the regions they serve.
+  company         String?
+  operatorRegions Region[]
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  itineraries  Itinerary[]
+  tripRequests TripRequest[]
+  quotes       Quote[]
+  reviews      Review[]
+  uploads      Image[]
+
+  favouriteIds String[]      @db.ObjectId
+  favourites   Destination[] @relation("Favourites", fields: [favouriteIds], references: [id])
+}
+
+model Destination {
+  id                String      @id @default(auto()) @map("_id") @db.ObjectId
+  slug              String      @unique
+  name              String
+  aliases           String[]
+  region            Region
+  nodeId            String
+  coordinates       Coordinates
+  altitudeM         Int
+  difficulty        Difficulty
+  familyFriendly    Boolean     @default(false)
+  bestMonths        Int[]
+  openMonths        Int[]
+  closureNote       String?
+  recommendedNights Int
+  costPerNightPkr   NightlyCost
+  network           String
+  summary           String
+  description       String
+  highlights        String[]
+  thingsToDo        String[]
+  tips              String[]
+  permitNote        String?
+  photo             Photo?
+  sources           String[]
+  published         Boolean     @default(true)
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  tagIds String[] @db.ObjectId
+  tags   Tag[]    @relation(fields: [tagIds], references: [id])
+
+  favouritedByIds String[] @db.ObjectId
+  favouritedBy    User[]   @relation("Favourites", fields: [favouritedByIds], references: [id])
+
+  stops   ItineraryStop[]
+  reviews Review[]
+
+  @@index([region])
+}
+
+model Tag {
+  id   String @id @default(auto()) @map("_id") @db.ObjectId
+  name String @unique
+
+  destinationIds String[]      @db.ObjectId
+  destinations   Destination[] @relation(fields: [destinationIds], references: [id])
+}
+
+model Itinerary {
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  title      String
+  /// ISO date, YYYY-MM-DD.
+  startDate  String
+  startCity  String
+  travellers Int
+  tier       Tier
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  userId String @db.ObjectId
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  stops        ItineraryStop[]
+  tripRequests TripRequest[]
+
+  @@index([userId])
+}
+
+model ItineraryStop {
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  position Int
+  nights   Int
+
+  itineraryId String    @db.ObjectId
+  itinerary   Itinerary @relation(fields: [itineraryId], references: [id], onDelete: Cascade)
+
+  destinationId String      @db.ObjectId
+  destination   Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@index([itineraryId])
+  @@index([destinationId])
+}
+
+model TripRequest {
+  id        String            @id @default(auto()) @map("_id") @db.ObjectId
+  reference String            @unique
+  status    TripRequestStatus @default(NEW)
+
+  // Contact details
+  fullName   String
+  mobile     String
+  email      String
+  contactBy  String
+  pickupCity String
+  notes      String?
+
+  // Snapshot of the trip, recalculated on the server when the request is sent
+  startDate         String
+  startCity         String
+  travellers        Int
+  tier              Tier
+  stops             RequestStop[]
+  regions           Region[]
+  days              Int
+  estimatedTotalPkr Int
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userId String @db.ObjectId
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  itineraryId String?    @db.ObjectId
+  itinerary   Itinerary? @relation(fields: [itineraryId], references: [id], onDelete: SetNull)
+
+  quotes Quote[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model Quote {
+  id        String      @id @default(auto()) @map("_id") @db.ObjectId
+  pricePkr  Int
+  message   String
+  status    QuoteStatus @default(PENDING)
+  createdAt DateTime    @default(now())
+
+  tripRequestId String      @db.ObjectId
+  tripRequest   TripRequest @relation(fields: [tripRequestId], references: [id], onDelete: Cascade)
+
+  operatorId String @db.ObjectId
+  operator   User   @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+
+  @@unique([tripRequestId, operatorId])
+  @@index([operatorId])
+}
+
+model Review {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  rating    Int
+  comment   String
+  createdAt DateTime @default(now())
+
+  userId String @db.ObjectId
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  destinationId String      @db.ObjectId
+  destination   Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, destinationId])
+  @@index([destinationId])
+}
+
+/// Uploaded destination photos, stored in the database so the app needs no
+/// extra storage service. Served by GET /api/images/[id].
+model Image {
+  id          String   @id @default(auto()) @map("_id") @db.ObjectId
+  contentType String
+  size        Int
+  data        Bytes
+  createdAt   DateTime @default(now())
+
+  uploadedById String @db.ObjectId
+  uploadedBy   User   @relation(fields: [uploadedById], references: [id], onDelete: Cascade)
+}
