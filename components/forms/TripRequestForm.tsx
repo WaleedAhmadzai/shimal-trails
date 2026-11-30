@@ -96,6 +96,9 @@ export function TripRequestForm({ defaults }: TripRequestFormProps) {
   };
 
   const blur = (field: keyof TripRequest) => {
+    // Opening the confirmation dialog blurs the focused input; the form has
+    // just been reset, so do not flag its now-empty fields as errors.
+    if (status !== "idle") return;
     setTouched((prev) => ({ ...prev, [field]: true }));
     setErrors((prev) => ({ ...prev, [field]: validateField(field, form, today) }));
   };
@@ -347,7 +350,11 @@ export function TripRequestForm({ defaults }: TripRequestFormProps) {
           contactBy={submitted.contactBy}
           summary={submitted.summary}
           href={`/dashboard/requests/${submitted.id}`}
-          onClose={() => setStatus("idle")}
+          onClose={() => {
+            setStatus("idle");
+            setErrors({});
+            setTouched({});
+          }}
         />
       )}
     </div>

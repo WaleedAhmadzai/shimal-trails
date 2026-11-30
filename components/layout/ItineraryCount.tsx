@@ -18,7 +18,7 @@ export function ItineraryCount({ tone = "dark", className }: ItineraryCountProps
     <Link
       href="/itinerary"
       className={cn(
-        "relative inline-flex h-10 items-center gap-2 rounded-full pl-3 pr-4 text-sm font-medium transition",
+        "relative inline-flex h-10 shrink-0 items-center gap-2 rounded-full pl-3 pr-4 text-sm font-medium whitespace-nowrap transition",
         tone === "light" ? "bg-snow/15 text-snow ring-1 ring-snow/25 hover:bg-snow/25" : "bg-pine text-snow hover:bg-pine-deep",
         className,
       )}

@@ -75,14 +75,14 @@ export function Navbar({ links, user }: NavbarProps) {
       <nav className="container-page flex h-18 items-center justify-between gap-6" aria-label="Main">
         <Logo tone={overHero ? "light" : "dark"} />
 
-        <ul className="hidden items-center gap-1 md:flex">
+        <ul className="hidden items-center gap-1 lg:flex">
           {links.map((link) => (
             <li key={link.href}>
               <Link
                 href={link.href}
                 aria-current={isActive(link.href) ? "page" : undefined}
                 className={cn(
-                  "relative rounded-full px-4 py-2 text-sm font-medium transition",
+                  "relative rounded-full px-4 py-2 text-sm font-medium whitespace-nowrap transition",
                   overHero ? "text-snow/85 hover:text-snow" : "text-ink-2 hover:text-pine",
                   isActive(link.href) &&
                     "after:absolute after:inset-x-4 after:-bottom-0.5 after:h-0.5 after:rounded-full after:bg-apricot-bright",
@@ -102,7 +102,7 @@ export function Navbar({ links, user }: NavbarProps) {
             <Link
               href="/login"
               className={cn(
-                "hidden h-10 items-center rounded-full px-4 text-sm font-medium transition sm:inline-flex",
+                "hidden h-10 items-center rounded-full px-4 text-sm font-medium whitespace-nowrap transition sm:inline-flex",
                 overHero ? "text-snow hover:bg-snow/15" : "text-ink hover:bg-pine-soft hover:text-pine-deep",
               )}
             >
@@ -113,7 +113,7 @@ export function Navbar({ links, user }: NavbarProps) {
             type="button"
             onClick={() => setOpen((v) => !v)}
             className={cn(
-              "grid size-11 place-items-center rounded-full transition md:hidden",
+              "grid size-11 place-items-center rounded-full transition lg:hidden",
               overHero ? "text-snow hover:bg-snow/15" : "text-ink hover:bg-pine-soft",
             )}
             aria-expanded={open}
@@ -126,7 +126,7 @@ export function Navbar({ links, user }: NavbarProps) {
       </nav>
 
       {open && (
-        <div id="mobile-menu" className="fixed inset-x-0 bottom-0 top-18 animate-fade overflow-y-auto bg-paper pb-10 md:hidden">
+        <div id="mobile-menu" className="fixed inset-x-0 bottom-0 top-18 animate-fade overflow-y-auto bg-paper pb-10 lg:hidden">
           <ul className="container-page flex flex-col gap-1 pt-4">
             {links.map((link, i) => (
               <li key={link.href} className="animate-rise" style={{ animationDelay: `${i * 50}ms` }}>
